@@ -649,15 +649,14 @@ fn hls_lanes(
         for &at in places {
             let (address, entries) = &videos[at];
             let best = entries[0];
-            if let Some(route) = spare(&routes, &best.pathway, address.clone()) {
-                for v in entries {
-                    // Two servers can share a video and still have a sound each.
-                    let shared = v.pathway == best.pathway;
-                    let pathway = if shared { &route.pathway } else { &v.pathway };
-                    sounds.push((pathway.clone(), Arc::clone(&v.audio)));
-                }
-                routes.push(route);
+            let route = spare(&routes, &best.pathway, address.clone());
+            for v in entries {
+                // Two servers can share a video and still have a sound each.
+                let shared = route.as_ref().filter(|_| v.pathway == best.pathway);
+                let pathway = shared.map_or(&v.pathway, |route| &route.pathway);
+                sounds.push((pathway.clone(), Arc::clone(&v.audio)));
             }
+            routes.extend(route);
         }
         offered.push((videos[places[0]].1[0], routes));
     }
