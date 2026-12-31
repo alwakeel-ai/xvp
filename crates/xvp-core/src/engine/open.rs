@@ -1035,6 +1035,12 @@ high
         assert_eq!(shapes(hls_offer(master)), expected);
     }
 
+    #[test]
+    #[should_panic(expected = "a master playlist")]
+    fn a_media_playlist_is_no_offer() {
+        hls_offer("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\na.ts\n#EXT-X-ENDLIST\n");
+    }
+
     /// A server that lists its video once for each of two sounds.
     fn server(at: &str) -> String {
         let kinds = [("aac", "mp4a.40.2", 900_000), ("ac3", "ac-3", 1_200_000)];
