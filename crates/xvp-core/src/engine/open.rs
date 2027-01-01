@@ -586,8 +586,7 @@ fn hls_lanes(
             !v.audio.is_empty()
         }
     });
-    // Each server has its own groups of sound. The closest to the one that plays has the same
-    // bitrates, and of equals it is the later one, as in `hls::sound_group`.
+    // How close each group of sound is to the one that plays. Of equals, the later one wins.
     let chosen: Vec<_> = variants.iter().filter(|v| v.audio == audio).collect();
     let mut ranks: Vec<(&Arc<Vec<hls::Audio>>, [usize; 3])> = Vec::new();
     for (at, v) in variants.iter().enumerate() {
@@ -612,7 +611,7 @@ fn hls_lanes(
     }
     let mut offered: Vec<(&hls::Variant, Vec<Route>)> = Vec::new();
     for entry in &entries {
-        // An address is one quality, with the bitrate that it has with the closest sound.
+        // An address is one quality, with the bitrate of its closest sound.
         let (_, address, variant) = entry;
         let same = entries.iter().filter(|(_, other, _)| other == address);
         let best = same.min_by_key(|(rank, ..)| *rank);
@@ -627,12 +626,11 @@ fn hls_lanes(
             None => offered.push((variant, route.into_iter().collect())),
         }
     }
-    // Which sound belongs to which servers. Another one than the one that plays only fills
-    // in for servers that do not have it.
+    // The sound that plays comes first. Another one only fills in for servers without it.
     entries.reverse();
     sort_by_key(&mut entries, |(rank, ..)| *rank as u64);
     let sounds = entries.iter().map(|(_, address, variant)| {
-        // Two servers can share a video and still have a sound each.
+        // Two servers can share a video but not the sound.
         let own = |route: &&Route| {
             route.addresses[0] == *address
                 && route.pathway.split('\n').next() == Some(&variant.pathway)
@@ -689,7 +687,7 @@ fn hls_lanes(
                     });
                 }
             }
-            // Picture and sound prefer the same servers, of those that have the sound that plays.
+            // Picture and sound prefer the same servers.
             let heard = |(v, _): &&(&hls::Variant, _)| chosen.iter().any(|c| is_twin(c, v));
             let order = offered
                 .iter()
@@ -1028,8 +1026,7 @@ high
         }
     }
 
-    /// A master with a row for each video: its path, `@` and its pathway if it has one,
-    /// and its bitrate in thousands with each sound.
+    /// Each row is `path@pathway sound:kilobits ...`. The pathway is optional.
     fn master(rows: &str) -> String {
         let mut master = "#EXTM3U\n".to_owned();
         for row in rows.split(", ") {
@@ -1063,7 +1060,7 @@ high
         lanes.unwrap()
     }
 
-    /// The bitrate of each quality in thousands, and where the servers have it.
+    /// The kilobits and the paths of each quality.
     fn places(master: &str) -> Vec<String> {
         let place = |r: &Rendition| {
             let addresses = r.routes.iter().flat_map(|route| &route.addresses);
@@ -1086,22 +1083,18 @@ high
     fn a_video_that_is_listed_with_every_sound_is_one_quality() {
         assert_eq!(listed("v1 aac:900 ac3:1200"), ["1200 v1", "0 ac3"]);
         assert_eq!(listed("v1 lo:900 hi:900"), ["900 v1", "0 hi"]);
-        // Most videos have the other sound, so that one plays.
         let more = listed("v1 aac:900 ac3:1200, v2 aac:2000");
         assert_eq!(more, ["900 v1, 2000 v2", "0 aac"]);
     }
 
     #[test]
     fn different_videos_of_one_size_stay_different_qualities() {
-        // With one of the sounds, both happen to have the same bitrate.
         let videos = listed("v1 aac:900 ac3:1200, v2 aac:900 ac3:1500");
         assert_eq!(videos, ["1200 v1, 1500 v2", "0 ac3"]);
-        // With the sound that plays, v1 has the bitrate that v2 has with the other one.
         let one = "one/v1 lo:900 hi:1200, one/v2 lo:1200 hi:1500";
         assert_eq!(listed(one)[0], "1200 one/v1, 1500 one/v2");
         let both = listed(&format!("{one}, {}", one.replace("one", "two")));
         assert_eq!(both[0], "1200 one/v1 two/v1, 1500 one/v2 two/v2");
-        // The second server has one sound, and another video in place of the second one.
         let other = listed(&format!("{one}, two/v1 hi:1200, two/v3 hi:2500"));
         assert_eq!(other[0], "1200 one/v1 two/v1, 1500 one/v2, 2500 two/v3");
     }
@@ -1134,22 +1127,18 @@ high
             let both = listed(&format!("{one} aac:900 ac3:1200, {two} aac:900 ac3:1200"));
             assert_eq!(both, ["1200 one/v1 two/v1", "0 one/ac3 two/ac3"]);
         }
-        // Only the order tells the sounds apart, such as stereo and surround.
         let equal = listed("one/v1 lo:900 hi:900, two/v1 lo:900 hi:900");
         assert_eq!(equal[1], "0 one/hi two/hi");
-        // The second server has one more quality, and a better sound for the shared ones.
         let one = "one/v1 aac:900, one/v2 aac:2000, one/v3 aac:3000, one/v4 aac:3500";
         let two = "two/v1 aac:900 ac3:1200, two/v2 aac:2000 ac3:2300, two/v5 aac:5000";
         let lanes = listed(&format!("{one}, {two}"));
         assert!(lanes[0].starts_with("900 one/v1 two/v1, 2000 one/v2 two/v2"));
         assert_eq!(lanes[1], "0 one/aac two/aac");
-        // It has another video in place of two, and one more sound.
         let one = "one/v1 lo:900, one/v2 lo:2000, one/v3 lo:3000";
         let lanes = listed(&format!(
             "{one}, two/v1 lo:900 hi:1200, two/v4 lo:4000 hi:4300"
         ));
         assert_eq!(lanes[1], "0 one/lo two/lo");
-        // All of its bitrates are different.
         let one = "one/v1@one aac:900, one/v2@one aac:2000";
         let lanes = listed(&format!("{one}, two/v1@two aac:910 ac3:1210"));
         assert_eq!(lanes[1], "0 one/aac two/aac");
