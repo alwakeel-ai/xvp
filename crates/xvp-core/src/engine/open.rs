@@ -998,26 +998,16 @@ low
 #EXT-X-STREAM-INF:BANDWIDTH=2,RESOLUTION=1920x1080,FRAME-RATE=59.940,AUDIO=\"a\"
 high
 ";
-        let hls::Manifest::Master(variants, _) = hls::parse_with_keys(master, false).unwrap()
-        else {
-            panic!("a master playlist");
-        };
-        let offer = Offer::Hls {
-            variants,
-            variables: Arc::default(),
-            base: "https://media.test/".to_owned(),
-            previews: Vec::new(),
-        };
         let picture = vec![picture(640, 360, 29_970), picture(1920, 1080, 59_940)];
         let expected = [(Track::Video, picture), (Track::Audio, vec![sound(6)])];
-        assert_eq!(shapes(offer), expected);
+        assert_eq!(shapes(hls_offer(master)), expected);
     }
 
     fn hls_offer(master: &str) -> Offer {
-        let hls::Manifest::Master(variants, _) = hls::parse_with_keys(master, false).unwrap()
-        else {
-            panic!("a master playlist");
-        };
+        let mut variants = Vec::new();
+        if let hls::Manifest::Master(all, _) = hls::parse_with_keys(master, false).unwrap() {
+            variants = all;
+        }
         Offer::Hls {
             variants,
             variables: Arc::default(),
